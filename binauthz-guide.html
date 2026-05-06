@@ -1,0 +1,1268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Binary Authorization — Deep Dive</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Syne:wght@400;700;800&family=Inter:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0a0e17;
+    --surface: #0f1623;
+    --border: #1e2d45;
+    --accent: #00d4ff;
+    --accent2: #ff6b35;
+    --accent3: #7fff5f;
+    --text: #c8d8ea;
+    --muted: #4a6178;
+    --danger: #ff4757;
+    --warn: #ffa502;
+    --success: #2ed573;
+    --heading: #e8f4ff;
+  }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Inter', sans-serif;
+    font-size: 15px;
+    line-height: 1.7;
+    min-height: 100vh;
+  }
+
+  /* HEADER */
+  header {
+    border-bottom: 1px solid var(--border);
+    padding: 28px 40px 24px;
+    display: flex;
+    align-items: flex-end;
+    gap: 20px;
+    background: linear-gradient(135deg, #0a0e17 60%, #0d1a2e);
+    position: sticky;
+    top: 0;
+    z-index: 100;
+  }
+  .logo-tag {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    color: var(--accent);
+    border: 1px solid var(--accent);
+    padding: 3px 8px;
+    letter-spacing: 0.1em;
+    border-radius: 2px;
+  }
+  header h1 {
+    font-family: 'Syne', sans-serif;
+    font-size: 22px;
+    font-weight: 800;
+    color: var(--heading);
+    letter-spacing: -0.02em;
+  }
+  header .sub {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    color: var(--muted);
+    margin-left: auto;
+  }
+
+  /* NAV */
+  nav {
+    display: flex;
+    gap: 4px;
+    padding: 12px 40px;
+    border-bottom: 1px solid var(--border);
+    overflow-x: auto;
+    background: var(--surface);
+  }
+  nav button {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    padding: 6px 14px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    border-radius: 2px;
+    white-space: nowrap;
+    transition: all 0.15s;
+    letter-spacing: 0.05em;
+  }
+  nav button:hover { color: var(--accent); border-color: var(--accent); }
+  nav button.active { background: var(--accent); color: #000; border-color: var(--accent); font-weight: 600; }
+
+  /* LAYOUT */
+  main { max-width: 960px; margin: 0 auto; padding: 40px; }
+  section { display: none; }
+  section.active { display: block; animation: fadeIn 0.2s ease; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+
+  /* TYPOGRAPHY */
+  h2 {
+    font-family: 'Syne', sans-serif;
+    font-size: 28px;
+    font-weight: 800;
+    color: var(--heading);
+    margin-bottom: 8px;
+    letter-spacing: -0.03em;
+  }
+  h3 {
+    font-family: 'Syne', sans-serif;
+    font-size: 17px;
+    font-weight: 700;
+    color: var(--accent);
+    margin: 28px 0 10px;
+    letter-spacing: -0.01em;
+  }
+  .section-intro {
+    color: var(--muted);
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 12px;
+    margin-bottom: 28px;
+    letter-spacing: 0.05em;
+    border-left: 2px solid var(--border);
+    padding-left: 12px;
+  }
+  p { margin-bottom: 14px; }
+  strong { color: var(--heading); font-weight: 600; }
+
+  /* CARDS */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 20px 24px;
+    margin-bottom: 16px;
+  }
+  .card.accent-left { border-left: 3px solid var(--accent); }
+  .card.warn-left { border-left: 3px solid var(--warn); }
+  .card.danger-left { border-left: 3px solid var(--danger); }
+  .card.success-left { border-left: 3px solid var(--success); }
+  .card.orange-left { border-left: 3px solid var(--accent2); }
+
+  /* GRID */
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }
+  @media(max-width:680px) { .grid2 { grid-template-columns: 1fr; } }
+  .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; margin-bottom: 16px; }
+  @media(max-width:780px) { .grid3 { grid-template-columns: 1fr; } }
+
+  /* HIGHLIGHT BOX */
+  .callout {
+    background: #0d1f35;
+    border: 1px solid var(--accent);
+    border-radius: 6px;
+    padding: 16px 20px;
+    margin: 20px 0;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 13px;
+    color: var(--accent);
+    line-height: 1.6;
+  }
+  .callout.warn { border-color: var(--warn); color: var(--warn); background: #1a1400; }
+  .callout.danger { border-color: var(--danger); color: var(--danger); background: #1a0a0a; }
+  .callout.success { border-color: var(--success); color: var(--success); background: #0a1a0a; }
+
+  /* CODE */
+  code {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 12px;
+    background: #070d16;
+    border: 1px solid var(--border);
+    padding: 2px 6px;
+    border-radius: 3px;
+    color: var(--accent3);
+  }
+  pre {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 12px;
+    background: #070d16;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 16px 20px;
+    overflow-x: auto;
+    line-height: 1.8;
+    margin: 12px 0;
+    color: var(--accent3);
+  }
+  pre .comment { color: var(--muted); }
+  pre .key { color: var(--accent); }
+  pre .val { color: var(--accent2); }
+
+  /* FLOW DIAGRAM */
+  .flow {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    margin: 20px 0;
+  }
+  .flow-step {
+    display: flex;
+    align-items: flex-start;
+    gap: 16px;
+  }
+  .flow-connector {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-width: 36px;
+    flex-shrink: 0;
+  }
+  .flow-dot {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 13px;
+    font-weight: 600;
+    flex-shrink: 0;
+  }
+  .flow-line {
+    width: 2px;
+    height: 24px;
+    background: var(--border);
+    margin: 2px 0;
+  }
+  .flow-content {
+    padding: 8px 0 20px;
+    flex: 1;
+  }
+  .flow-label {
+    font-family: 'Syne', sans-serif;
+    font-weight: 700;
+    font-size: 14px;
+    color: var(--heading);
+    margin-bottom: 4px;
+  }
+  .flow-desc {
+    font-size: 13px;
+    color: var(--text);
+  }
+
+  /* COMPARISON TABLE */
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 13px;
+  }
+  th {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border);
+    text-align: left;
+  }
+  td {
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  tr:last-child td { border-bottom: none; }
+  tr:hover td { background: #0f1a27; }
+
+  /* TAG CHIPS */
+  .chip {
+    display: inline-block;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: 2px;
+    margin: 2px;
+    font-weight: 600;
+  }
+  .chip.blue { background: #0d2a3f; color: var(--accent); border: 1px solid #1e4a6a; }
+  .chip.orange { background: #2a1500; color: var(--accent2); border: 1px solid #4a2a00; }
+  .chip.green { background: #0a2a0a; color: var(--accent3); border: 1px solid #1a4a1a; }
+  .chip.red { background: #2a0a0a; color: var(--danger); border: 1px solid #4a1a1a; }
+  .chip.yellow { background: #2a1f00; color: var(--warn); border: 1px solid #4a3a00; }
+
+  /* QUIZ */
+  .quiz-q {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 20px 24px;
+    margin-bottom: 16px;
+  }
+  .quiz-q .q-text {
+    font-family: 'Syne', sans-serif;
+    font-weight: 700;
+    font-size: 15px;
+    color: var(--heading);
+    margin-bottom: 14px;
+  }
+  .quiz-opt {
+    display: block;
+    width: 100%;
+    text-align: left;
+    background: #0a0e17;
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 10px 14px;
+    margin: 6px 0;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 13px;
+    font-family: 'Inter', sans-serif;
+    transition: all 0.15s;
+  }
+  .quiz-opt:hover { border-color: var(--accent); color: var(--accent); }
+  .quiz-opt.correct { background: #0a2a0a; border-color: var(--success); color: var(--success); }
+  .quiz-opt.wrong { background: #2a0a0a; border-color: var(--danger); color: var(--danger); }
+  .quiz-opt.disabled { pointer-events: none; opacity: 0.5; }
+  .quiz-opt.correct.disabled { opacity: 1; }
+  .quiz-explanation {
+    margin-top: 12px;
+    padding: 12px;
+    background: #070d16;
+    border-radius: 4px;
+    font-size: 13px;
+    color: var(--text);
+    display: none;
+    border-left: 3px solid var(--accent);
+  }
+  .quiz-score {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 13px;
+    color: var(--muted);
+    margin-top: 8px;
+  }
+
+  /* VERDICT BOXES (scenario) */
+  .verdict { display: inline-block; font-family: 'IBM Plex Mono', monospace; font-size: 13px; font-weight: 600; padding: 4px 12px; border-radius: 3px; margin-top: 8px; }
+  .verdict.allow { background: #0a2a0a; color: var(--success); border: 1px solid var(--success); }
+  .verdict.deny { background: #2a0a0a; color: var(--danger); border: 1px solid var(--danger); }
+
+  /* ANALOGY */
+  .analogy-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    overflow: hidden;
+    margin: 16px 0;
+  }
+  .analogy-col { padding: 0; }
+  .analogy-header {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+  }
+  .analogy-header.left { background: #0d1a2e; color: var(--accent); border-right: 1px solid var(--border); }
+  .analogy-header.right { background: #1a0d00; color: var(--accent2); }
+  .analogy-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .analogy-cell {
+    padding: 10px 16px;
+    font-size: 13px;
+    border-bottom: 1px solid var(--border);
+  }
+  .analogy-cell:first-child { border-right: 1px solid var(--border); color: var(--accent); }
+  .analogy-cell:last-child { color: var(--accent2); }
+  .analogy-cell.muted { color: var(--muted); }
+
+  /* PILL STATUS */
+  .status-row { display: flex; align-items: center; gap: 10px; margin: 8px 0; font-size: 13px; }
+  .status-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+
+  /* FOOTER */
+  .section-footer {
+    margin-top: 40px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    color: var(--muted);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .next-btn {
+    background: var(--accent);
+    color: #000;
+    border: none;
+    padding: 8px 18px;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    border-radius: 3px;
+    letter-spacing: 0.05em;
+    transition: opacity 0.15s;
+  }
+  .next-btn:hover { opacity: 0.85; }
+
+  /* SCROLLBAR */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <div class="logo-tag">CONTAINER SECURITY</div>
+    <h1>Binary Authorization</h1>
+  </div>
+  <div class="sub">Cloud Security Team</div>
+</header>
+
+<nav id="nav">
+  <button class="active" onclick="show('s1',this)">01 · What & Why</button>
+  <button onclick="show('s2',this)">02 · Core Concepts</button>
+  <button onclick="show('s3',this)">03 · How It Works</button>
+  <button onclick="show('s4',this)">04 · Lifecycle</button>
+  <button onclick="show('s5',this)">05 · Policy Patterns</button>
+  <button onclick="show('s6',this)">06 · Scenarios</button>
+  <button onclick="show('s7',this)">07 · GKE Integration</button>
+  <button onclick="show('s8',this)">08 · Quiz</button>
+</nav>
+
+<main>
+
+<!-- ─────────────────────────── 01 WHAT & WHY ─────────────────────────── -->
+<section id="s1" class="active">
+  <h2>What is Binary Authorization?</h2>
+  <p class="section-intro"></p>
+
+  <div class="callout">
+    Binary Authorization is a <strong>deploy-time security gate</strong> that asks one question before letting a container image run on GKE or Cloud Run:<br><br>
+    <strong>"Does this exact image have verified proof that it passed our organization's required checks?"</strong><br><br>
+    No proof → no deployment
+  </div>
+
+  <h3>The Core Problem It Solves</h3>
+  <p>Without Binary Authorization, deployment permission is the only gate. If you can deploy, anything runs : vulnerable images, untested builds, images from unauthorized pipelines, or worse, images an attacker quietly pushed.</p>
+  <p>Binary Authorization separates <strong>who can deploy</strong> from <strong>what is allowed to be deployed</strong>. IAM handles the first. Binary Authorization handles the second.</p>
+
+  <div class="grid2">
+    <div class="card danger-left">
+      <strong style="color:var(--danger)">Without Binary Authorization</strong>
+      <p style="margin-top:8px;font-size:13px;">Anyone with deploy IAM permission can push <em>any</em> image : vulnerable, untested, or malicious, straight to production.</p>
+    </div>
+    <div class="card success-left">
+      <strong style="color:var(--success)">With Binary Authorization</strong>
+      <p style="margin-top:8px;font-size:13px;">Even with IAM deploy rights, the image itself must carry signed proof of required approvals. No proof, deployment blocked.</p>
+    </div>
+  </div>
+
+  <h3>The Airport Security Analogy</h3>
+  <div class="analogy-grid">
+    <div>
+      <div class="analogy-header left">✈ AIRPORT WORLD</div>
+    </div>
+    <div>
+      <div class="analogy-header right">🔐 BINARY AUTHORIZATION WORLD</div>
+    </div>
+    <div class="analogy-row">
+      <div class="analogy-cell">Passenger</div>
+      <div class="analogy-cell">Container image</div>
+    </div>
+    <div class="analogy-row">
+      <div class="analogy-cell">Passport + boarding pass</div>
+      <div class="analogy-cell">Image digest + attestation</div>
+    </div>
+    <div class="analogy-row">
+      <div class="analogy-cell">Security officer</div>
+      <div class="analogy-cell">Binary Authorization enforcer</div>
+    </div>
+    <div class="analogy-row">
+      <div class="analogy-cell">Boarding rules</div>
+      <div class="analogy-cell">Binary Authorization policy</div>
+    </div>
+    <div class="analogy-row">
+      <div class="analogy-cell">TSA stamp</div>
+      <div class="analogy-cell">Attestation from attestor</div>
+    </div>
+    <div class="analogy-row">
+      <div class="analogy-cell">The plane</div>
+      <div class="analogy-cell">GKE / Cloud Run runtime</div>
+    </div>
+  </div>
+
+  <h3>Why "Binary"?</h3>
+  <p>In security, a <em>binary</em> means the compiled, packaged artifact that actually runs. In containers, that's the image. So "Binary Authorization" = authorization for the runnable artifact, not just authorization for the person deploying it.</p>
+
+  <div class="callout success">
+    IAM = badge to enter the building. Binary Authorization = inspection of the package you're carrying. You need both. A valid badge does not guarantee a safe package.
+  </div>
+
+  <div class="section-footer">
+    <span>01 / 08</span>
+    <button class="next-btn" onclick="show('s2',document.querySelectorAll('nav button')[1])">NEXT: Core Concepts →</button>
+  </div>
+</section>
+
+<!-- ─────────────────────────── 02 CORE CONCEPTS ─────────────────────────── -->
+<section id="s2">
+  <h2>Core Concepts</h2>
+  <p class="section-intro"></p>
+
+  <div class="grid3">
+    <div class="card accent-left">
+      <div class="chip blue">PILLAR 1</div>
+      <h3 style="margin-top:10px">Policy</h3>
+      <p style="font-size:13px">The <strong>rulebook</strong>. Defines what is required before a container may be deployed. Lives at the GCP project level.</p>
+    </div>
+    <div class="card orange-left">
+      <div class="chip orange">PILLAR 2</div>
+      <h3 style="margin-top:10px;color:var(--accent2)">Attestor</h3>
+      <p style="font-size:13px">A <strong>trusted authority</strong>. Can be your CI system, security team, QA, a vulnerability scanner. Its signature is what the policy trusts.</p>
+    </div>
+    <div class="card success-left">
+      <div class="chip green">PILLAR 3</div>
+      <h3 style="margin-top:10px;color:var(--success)">Attestation</h3>
+      <p style="font-size:13px">A <strong>signed statement</strong> tied to an exact image digest. Proof that the image passed a required process.</p>
+    </div>
+  </div>
+
+  <h3>Tags vs. Digests</h3>
+  <p>Binary Authorization's security is only as strong as the identifier it checks against. Tags are dangerous because they're mutable pointers.</p>
+
+  <div class="grid2">
+    <div class="card danger-left">
+      <div class="chip red">MUTABLE · DANGEROUS</div>
+      <pre style="margin-top:12px"><span class="comment"># Tag can change tomorrow</span>
+payment-api:latest
+payment-api:v1.2.3</pre>
+      <p style="font-size:12px;color:var(--danger);margin-top:8px">If latest is retagged to point to a malicious image, the name is the same but the content changed. Policy approvals based on names are useless here.</p>
+    </div>
+    <div class="card success-left">
+      <div class="chip green">IMMUTABLE · SAFE</div>
+      <pre style="margin-top:12px"><span class="comment"># Digest is cryptographic truth</span>
+payment-api@sha256:9f3abc...</pre>
+      <p style="font-size:12px;color:var(--success);margin-top:8px">One byte changes → different digest. The attestation is pinned to this exact content, not a name. Attackers cannot swap the image under the same digest.</p>
+    </div>
+  </div>
+
+  <h3>Key Vocabulary Reference</h3>
+  <table>
+    <tr><th>Term</th><th>What It Is</th><th>Key Point</th></tr>
+    <tr>
+      <td><strong>Image Digest</strong></td>
+      <td>SHA-256 hash of image content</td>
+      <td>Immutable. Change one byte → new digest. Attestations target this.</td>
+    </tr>
+    <tr>
+      <td><strong>Policy</strong></td>
+      <td>Rulebook per GCP project</td>
+      <td>Can have default + cluster-specific rules. Can be per-namespace in GKE.</td>
+    </tr>
+    <tr>
+      <td><strong>Attestor</strong></td>
+      <td>Trusted authority resource in GCP</td>
+      <td>Has a public key. Corresponding private key is used to sign attestations.</td>
+    </tr>
+    <tr>
+      <td><strong>Attestation</strong></td>
+      <td>Signed approval for specific digest</td>
+      <td>Stored in Artifact Analysis. Cryptographically verifiable.</td>
+    </tr>
+    <tr>
+      <td><strong>Enforcement</strong></td>
+      <td>Allow or deny decision at deploy-time</td>
+      <td>GKE admission webhook. Happens before pod is scheduled.</td>
+    </tr>
+    <tr>
+      <td><strong>Dry-run mode</strong></td>
+      <td>Log violations, don't block</td>
+      <td>Use this first when rolling out to production.</td>
+    </tr>
+    <tr>
+      <td><strong>Breakglass</strong></td>
+      <td>Emergency policy bypass</td>
+      <td>Logged and audited. Emergency only, not normal process.</td>
+    </tr>
+    <tr>
+      <td><strong>Continuous Validation</strong></td>
+      <td>Monitors running pods post-deploy</td>
+      <td>Catches policy drift after initial deploy. Currently Preview.</td>
+    </tr>
+  </table>
+
+  <div class="section-footer">
+    <span>02 / 08</span>
+    <button class="next-btn" onclick="show('s3',document.querySelectorAll('nav button')[2])">NEXT: How It Works →</button>
+  </div>
+</section>
+
+<!-- ─────────────────────────── 03 HOW IT WORKS ─────────────────────────── -->
+<section id="s3">
+  <h2>How It Works</h2>
+  <p class="section-intro"></p>
+
+  <h3>The Cryptographic Loop</h3>
+  <div class="card accent-left">
+    <p style="font-size:13px;margin-bottom:0">The security model is standard public-key cryptography applied to container images:</p>
+    <pre style="margin-top:14px">
+<span class="comment"># Initial Setup</span>
+<span class="key">Attestor</span>   → holds reference to a <span class="val">public key</span>
+<span class="key">Private key</span> → stored in Cloud KMS
+
+<span class="comment"># When image passes a required check</span>
+<span class="key">Signer</span>     → creates attestation for sha256:abc123
+<span class="key">Private key</span> → signs the image descriptor/digest
+<span class="key">Attestation</span> → stored in Artifact Analysis
+
+<span class="comment"># At deploy-time (GKE admission webhook)</span>
+<span class="key">Binary Auth</span> → intercepts deployment request
+<span class="key">Policy</span>      → says: need attestation from security-attestor
+<span class="key">Binary Auth</span> → fetches attestation for sha256:abc123
+<span class="key">Binary Auth</span> → verifies signature using attestor's public key
+<span class="key">Decision</span>   → ALLOW or DENY
+    </pre>
+  </div>
+
+  <h3>Decision Logic (step by step at deploy-time)</h3>
+  <div class="flow">
+    <div class="flow-step">
+      <div class="flow-connector">
+        <div class="flow-dot" style="background:#0d2a3f;color:var(--accent);border:1.5px solid var(--accent)">1</div>
+        <div class="flow-line"></div>
+      </div>
+      <div class="flow-content">
+        <div class="flow-label">What project and environment is this targeting?</div>
+        <div class="flow-desc">Which policy applies to this cluster/namespace?</div>
+      </div>
+    </div>
+    <div class="flow-step">
+      <div class="flow-connector">
+        <div class="flow-dot" style="background:#0d2a3f;color:var(--accent);border:1.5px solid var(--accent)">2</div>
+        <div class="flow-line"></div>
+      </div>
+      <div class="flow-content">
+        <div class="flow-label">Is this image in the exemption/allowlist?</div>
+        <div class="flow-desc">System images or emergency images may bypass. If exempted → ALLOW immediately.</div>
+      </div>
+    </div>
+    <div class="flow-step">
+      <div class="flow-connector">
+        <div class="flow-dot" style="background:#0d2a3f;color:var(--accent);border:1.5px solid var(--accent)">3</div>
+        <div class="flow-line"></div>
+      </div>
+      <div class="flow-content">
+        <div class="flow-label">What does the policy require?</div>
+        <div class="flow-desc">Does it require attestations? Which attestors? One? Multiple?</div>
+      </div>
+    </div>
+    <div class="flow-step">
+      <div class="flow-connector">
+        <div class="flow-dot" style="background:#0d2a3f;color:var(--accent);border:1.5px solid var(--accent)">4</div>
+        <div class="flow-line"></div>
+      </div>
+      <div class="flow-content">
+        <div class="flow-label">Do attestations exist for this exact digest?</div>
+        <div class="flow-desc">Binary Auth fetches attestations from Artifact Analysis. Tags won't save you, it's the sha256 that must match.</div>
+      </div>
+    </div>
+    <div class="flow-step">
+      <div class="flow-connector">
+        <div class="flow-dot" style="background:#0d2a3f;color:var(--accent);border:1.5px solid var(--accent)">5</div>
+        <div class="flow-line"></div>
+      </div>
+      <div class="flow-content">
+        <div class="flow-label">Are the signatures cryptographically valid?</div>
+        <div class="flow-desc">Verified using the attestor's registered public key. Tampered attestations fail here.</div>
+      </div>
+    </div>
+    <div class="flow-step">
+      <div class="flow-connector">
+        <div class="flow-dot" style="background:#0a2a0a;color:var(--success);border:1.5px solid var(--success)">✓</div>
+      </div>
+      <div class="flow-content">
+        <div class="flow-label" style="color:var(--success)">ALLOW or DENY</div>
+        <div class="flow-desc">All checks pass → pod scheduled. Any check fails → deployment rejected at the Kubernetes admission webhook.</div>
+      </div>
+    </div>
+  </div>
+
+  <h3>What Binary Authorization Is NOT</h3>
+  <table>
+    <tr><th>NOT This</th><th>What Actually Does It</th><th>Relationship</th></tr>
+    <tr>
+      <td>A vulnerability scanner</td>
+      <td>Artifact Analysis</td>
+      <td>BinAuthz can enforce based on vulnerability scan results via attestation</td>
+    </tr>
+    <tr>
+      <td>A replacement for IAM</td>
+      <td>Cloud IAM</td>
+      <td>IAM = who can try. BinAuthz = is the image allowed. You need both.</td>
+    </tr>
+    <tr>
+      <td>A network firewall</td>
+      <td>VPC Firewall / Cloud Armor</td>
+      <td>No traffic inspection. Deploy-time only (+ CV for running pods).</td>
+    </tr>
+    <tr>
+      <td>Runtime malware detection</td>
+      <td>Security Command Center, etc.</td>
+      <td>BinAuthz is pre-run. Continuous Validation extends to running pods (Preview).</td>
+    </tr>
+    <tr>
+      <td>A code scanner</td>
+      <td>SAST tools</td>
+      <td>BinAuthz doesn't touch source — it checks the built artifact.</td>
+    </tr>
+  </table>
+
+  <div class="section-footer">
+    <span>03 / 08</span>
+    <button class="next-btn" onclick="show('s4',document.querySelectorAll('nav button')[3])">NEXT: Lifecycle →</button>
+  </div>
+</section>
+
+<!-- ─────────────────────────── 04 LIFECYCLE ─────────────────────────── -->
+<section id="s4">
+  <h2>Full Deployment Lifecycle</h2>
+  <p class="section-intro"></p>
+
+  <div class="callout">
+    Binary Authorization is a checkpoint at the <strong>end</strong> of your supply chain. Everything before it builds the evidence. BinAuthz verifies that evidence exists before the image runs.
+  </div>
+
+  <div class="flow">
+    <div class="flow-step">
+      <div class="flow-connector">
+        <div class="flow-dot" style="background:#0d2a3f;color:var(--accent);border:1.5px solid var(--accent);font-size:11px">DEV</div>
+        <div class="flow-line"></div>
+      </div>
+      <div class="flow-content">
+        <div class="flow-label">Developer merges code</div>
+        <div class="flow-desc">Code review, PR merge to main. BinAuthz isn't active yet. It doesn't care about source.</div>
+      </div>
+    </div>
+    <div class="flow-step">
+      <div class="flow-connector">
+        <div class="flow-dot" style="background:#0d2a3f;color:var(--accent);border:1.5px solid var(--accent);font-size:11px">CI</div>
+        <div class="flow-line"></div>
+      </div>
+      <div class="flow-content">
+        <div class="flow-label">Cloud Build builds the container image</div>
+        <div class="flow-desc">Produces: <code>us-docker.pkg.dev/acme/apps/payment-api@sha256:9f3...</code><br>Pushed to Artifact Registry. This digest is now the immutable identifier for all future steps.</div>
+      </div>
+    </div>
+    <div class="flow-step">
+      <div class="flow-connector">
+        <div class="flow-dot" style="background:#0d2a3f;color:var(--accent);border:1.5px solid var(--accent);font-size:11px">QA</div>
+        <div class="flow-line"></div>
+      </div>
+      <div class="flow-content">
+        <div class="flow-label">Required checks run against the image</div>
+        <div class="flow-desc">Unit tests, integration tests, vulnerability scan (Artifact Analysis), security review, QA sign-off. BinAuthz doesn't perform these, it later verifies evidence they happened.</div>
+      </div>
+    </div>
+    <div class="flow-step">
+      <div class="flow-connector">
+        <div class="flow-dot" style="background:#1a0d00;color:var(--accent2);border:1.5px solid var(--accent2);font-size:11px">ATT</div>
+        <div class="flow-line"></div>
+      </div>
+      <div class="flow-content">
+        <div class="flow-label">Attestations created for sha256:9f3...</div>
+        <div class="flow-desc">
+          <span class="chip green">build-attestor signs sha256:9f3</span>
+          <span class="chip blue">vuln-attestor signs sha256:9f3</span>
+          <span class="chip orange">security-attestor signs sha256:9f3</span>
+          <br><br>Each attestation is stored in Artifact Analysis, cryptographically bound to the digest.
+        </div>
+      </div>
+    </div>
+    <div class="flow-step">
+      <div class="flow-connector">
+        <div class="flow-dot" style="background:#0d2a3f;color:var(--accent);border:1.5px solid var(--accent);font-size:11px">CD</div>
+        <div class="flow-line"></div>
+      </div>
+      <div class="flow-content">
+        <div class="flow-label">Deployment attempted to GKE</div>
+        <div class="flow-desc"><code>kubectl apply -f deployment.yaml</code><br>Kubernetes admission webhook intercepts the request before the pod is scheduled.</div>
+      </div>
+    </div>
+    <div class="flow-step">
+      <div class="flow-connector">
+        <div class="flow-dot" style="background:#0d1a2e;color:var(--accent);border:1.5px solid var(--accent);font-size:11px">🔐</div>
+        <div class="flow-line"></div>
+      </div>
+      <div class="flow-content">
+        <div class="flow-label">Binary Authorization evaluates policy</div>
+        <div class="flow-desc">Fetches attestations. Verifies signatures. Checks against policy rules. This happens in milliseconds.</div>
+      </div>
+    </div>
+    <div class="flow-step">
+      <div class="flow-connector">
+        <div class="flow-dot" style="background:#0a2a0a;color:var(--success);border:1.5px solid var(--success)">✓</div>
+      </div>
+      <div class="flow-content">
+        <div class="flow-label" style="color:var(--success)">Pod scheduled on GKE node</div>
+        <div class="flow-desc">All required attestations present and valid → workload runs. Any failure → pod never starts.</div>
+      </div>
+    </div>
+  </div>
+
+  <h3>Continuous Validation (CV)</h3>
+  <div class="card warn-left">
+    <p><strong style="color:var(--warn)">Preview feature.</strong> CV periodically checks images of <em>already-running</em> pods against current policy. If a policy was tightened after a pod was deployed, CV will flag it.</p>
+    <p style="font-size:13px;margin-bottom:0">Key: BinAuthz normally enforces at deploy-time only. CV extends coverage to runtime. It <strong>logs violations</strong>, it doesn't kill running pods.</p>
+  </div>
+
+  <div class="section-footer">
+    <span>04 / 08</span>
+    <button class="next-btn" onclick="show('s5',document.querySelectorAll('nav button')[4])">NEXT: Policy Patterns →</button>
+  </div>
+</section>
+
+<!-- ─────────────────────────── 05 POLICY PATTERNS ─────────────────────────── -->
+<section id="s5">
+  <h2>Policy Patterns</h2>
+  <p class="section-intro"></p>
+
+  <div class="card" style="border-color:var(--muted)">
+    <div class="chip yellow">PATTERN 1</div>
+    <h3 style="color:var(--muted);margin-top:10px">Allow All</h3>
+    <p style="font-size:13px">Everything deploys. Zero security value, but useful as a starting default before you set anything up.</p>
+    <pre><span class="key">defaultAdmissionRule:</span>
+  <span class="key">evaluationMode:</span> <span class="val">ALWAYS_ALLOW</span></pre>
+  </div>
+
+  <div class="card danger-left">
+    <div class="chip red">PATTERN 2</div>
+    <h3 style="margin-top:10px">Disallow All</h3>
+    <p style="font-size:13px">Nothing deploys unless explicitly exempted. Use to test enforcement behavior or as a strict default-deny starting point.</p>
+    <pre><span class="key">defaultAdmissionRule:</span>
+  <span class="key">evaluationMode:</span> <span class="val">ALWAYS_DENY</span></pre>
+  </div>
+
+  <div class="card success-left">
+    <div class="chip green">PATTERN 3 · MOST IMPORTANT</div>
+    <h3 style="margin-top:10px">Require Attestations</h3>
+    <p style="font-size:13px">The production-grade pattern. Only images with signatures from trusted attestors are allowed.</p>
+    <pre><span class="key">defaultAdmissionRule:</span>
+  <span class="key">evaluationMode:</span> <span class="val">REQUIRE_ATTESTATION</span>
+  <span class="key">requireAttestationsBy:</span>
+    - <span class="val">projects/my-project/attestors/build-attestor</span>
+    - <span class="val">projects/my-project/attestors/security-attestor</span>
+    - <span class="val">projects/my-project/attestors/qa-attestor</span></pre>
+    <p style="font-size:13px;margin-bottom:0;color:var(--success)">All listed attestors must have signed the image. missing one = denied.</p>
+  </div>
+
+  <div class="card warn-left">
+    <div class="chip yellow">PATTERN 4</div>
+    <h3 style="margin-top:10px">Image Exemptions</h3>
+    <p style="font-size:13px">Allowlist specific images that bypass policy. Necessary for GKE system images but should be minimal.</p>
+    <pre><span class="key">admissionWhitelistPatterns:</span>
+  - <span class="val">namePattern:</span> <span class="val">gcr.io/google-containers/*</span>
+  - <span class="val">namePattern:</span> <span class="val">k8s.gcr.io/*</span></pre>
+    <div class="callout warn" style="margin-top:12px">⚠ Every exemption is a hole. Audit exemptions regularly. Too many = the gate is meaningless.</div>
+  </div>
+
+  <div class="card accent-left">
+    <div class="chip blue">PATTERN 5 · ROLLOUT STRATEGY</div>
+    <h3 style="margin-top:10px">Dry-Run Mode</h3>
+    <p style="font-size:13px">Violations are logged to Cloud Audit Logs but deployments are not blocked. The correct way to introduce BinAuthz without breaking production.</p>
+    <pre><span class="key">defaultAdmissionRule:</span>
+  <span class="key">evaluationMode:</span> <span class="val">REQUIRE_ATTESTATION</span>
+  <span class="key">enforcementMode:</span> <span class="val">DRYRUN_AUDIT_LOG_ONLY</span></pre>
+    <p style="font-size:13px;margin-bottom:0">Rollout order: <strong>Observe → Fix pipelines → Enforce</strong></p>
+  </div>
+
+  <h3>Environment-Based Policy Layering</h3>
+  <p>Best practice: tighten requirements as you move toward production.</p>
+  <table>
+    <tr><th>Environment</th><th>Attestors Required</th><th>Rationale</th></tr>
+    <tr>
+      <td><span class="chip green">dev</span></td>
+      <td>None / allow approved registry</td>
+      <td>Speed. Developers iterate fast.</td>
+    </tr>
+    <tr>
+      <td><span class="chip yellow">staging</span></td>
+      <td>build-attestor</td>
+      <td>Must come from CI. No local builds.</td>
+    </tr>
+    <tr>
+      <td><span class="chip orange">prod</span></td>
+      <td>build-attestor + security-attestor + qa-attestor</td>
+      <td>Full chain of custody required.</td>
+    </tr>
+  </table>
+
+  <div class="section-footer">
+    <span>05 / 08</span>
+    <button class="next-btn" onclick="show('s6',document.querySelectorAll('nav button')[5])">NEXT: Scenarios →</button>
+  </div>
+</section>
+
+<!-- ─────────────────────────── 06 SCENARIOS ─────────────────────────── -->
+<section id="s6">
+  <h2>Attack Scenarios & Outcomes</h2>
+  <p class="section-intro"></p>
+
+  <h3>Scenario A: Normal Release : Everything Passes</h3>
+  <div class="card success-left">
+    <p style="font-size:13px"><strong>Image:</strong> <code>payment-api@sha256:111</code></p>
+    <div class="status-row"><div class="status-dot" style="background:var(--success)"></div>build-attestor signed sha256:111</div>
+    <div class="status-row"><div class="status-dot" style="background:var(--success)"></div>security-attestor signed sha256:111</div>
+    <div class="status-row"><div class="status-dot" style="background:var(--success)"></div>qa-attestor signed sha256:111</div>
+    <div class="verdict allow">✓ DEPLOYMENT ALLOWED</div>
+  </div>
+
+  <h3>Scenario B: DEV/QA Never Signed Off</h3>
+  <div class="card danger-left">
+    <p style="font-size:13px"><strong>Image:</strong> <code>payment-api@sha256:111</code></p>
+    <div class="status-row"><div class="status-dot" style="background:var(--success)"></div>build-attestor signed sha256:111</div>
+    <div class="status-row"><div class="status-dot" style="background:var(--success)"></div>security-attestor signed sha256:111</div>
+    <div class="status-row"><div class="status-dot" style="background:var(--danger)"></div>qa-attestor → <strong style="color:var(--danger)">MISSING</strong></div>
+    <div class="verdict deny">✗ DEPLOYMENT DENIED</div>
+    <p style="font-size:12px;color:var(--muted);margin-top:8px">Policy requires ALL attestors. One missing = blocked. No override without breakglass.</p>
+  </div>
+
+  <h3>Scenario C: Bad Actor Retags a Malicious Image</h3>
+  <div class="card danger-left">
+    <p style="font-size:13px"><strong>What attacker does:</strong> Pushes malicious image, retags it as <code>payment-api:prod</code></p>
+    <p style="font-size:13px"><strong>Malicious image digest:</strong> <code>sha256:evil</code></p>
+    <p style="font-size:13px">The tag <code>:prod</code> looks legitimate. But the digest is different. No attestor ever signed <code>sha256:evil</code>.</p>
+    <div class="status-row"><div class="status-dot" style="background:var(--danger)"></div>No valid attestation exists for sha256:evil</div>
+    <div class="verdict deny">✗ DEPLOYMENT DENIED</div>
+    <p style="font-size:12px;color:var(--success);margin-top:8px">This is the primary security value: approval is bound to the exact artifact, not to a name that can be reused.</p>
+  </div>
+
+  <h3>Scenario D: Compromised CI Pipeline</h3>
+  <div class="card danger-left">
+    <p style="font-size:13px"><strong>Attack:</strong> Attacker compromises developer credentials, pushes malicious image via CI-like path. Tries to deploy.</p>
+    <div class="status-row"><div class="status-dot" style="background:var(--warn)"></div>Attacker has IAM deploy permission</div>
+    <div class="status-row"><div class="status-dot" style="background:var(--danger)"></div>Attacker cannot forge attestation — private key is in Cloud KMS, not accessible</div>
+    <div class="status-row"><div class="status-dot" style="background:var(--danger)"></div>No valid attestation for malicious sha256</div>
+    <div class="verdict deny">✗ DEPLOYMENT DENIED</div>
+    <p style="font-size:12px;color:var(--muted);margin-top:8px">Key insight: if your private signing key is in Cloud KMS with proper IAM, an attacker with deploy credentials still can't create attestations.</p>
+  </div>
+
+  <h3>Scenario E: Breakglass Used (Emergency)</h3>
+  <div class="card warn-left">
+    <p style="font-size:13px">Image fails policy. Engineer uses breakglass flag to deploy anyway for an emergency hotfix.</p>
+    <div class="status-row"><div class="status-dot" style="background:var(--warn)"></div>Deployment proceeds despite policy violation</div>
+    <div class="status-row"><div class="status-dot" style="background:var(--accent)"></div>Cloud Audit Log records breakglass event with who, what, when</div>
+    <div class="verdict" style="background:#2a1f00;color:var(--warn);border:1px solid var(--warn)">⚠ ALLOWED · AUDITED</div>
+    <p style="font-size:12px;color:var(--warn);margin-top:8px">Breakglass is not a loophole, it's a loud alarm. Set alerts on it.</p>
+  </div>
+
+  <div class="section-footer">
+    <span>06 / 08</span>
+    <button class="next-btn" onclick="show('s7',document.querySelectorAll('nav button')[6])">NEXT: GKE Integration →</button>
+  </div>
+</section>
+
+<!-- ─────────────────────────── 07 GKE INTEGRATION ─────────────────────────── -->
+<section id="s7">
+  <h2>GKE-Specific Integration</h2>
+  <p class="section-intro"></p>
+
+  <h3>The Admission Webhook</h3>
+  <p>On GKE, Binary Authorization runs as a <strong>Kubernetes admission controller webhook</strong>. When you do <code>kubectl apply</code>, the request hits the API server, and before the pod is scheduled, the admission webhook calls out to the Binary Authorization service.</p>
+
+  <div class="card accent-left">
+    <pre>
+kubectl apply -f pod.yaml
+        ↓
+GKE API Server
+        ↓
+Admission Controller (BinAuthz webhook)
+        ↓
+Binary Authorization service evaluates policy
+        ↓
+ALLOW → pod spec sent to scheduler
+DENY  → 403 returned, pod never created
+    </pre>
+  </div>
+
+  <h3>Enabling on GKE</h3>
+  <pre>
+<span class="comment"># Enable on new cluster</span>
+<span class="key">gcloud</span> container clusters create my-cluster \
+  --enable-binauthz
+
+<span class="comment"># Enable on existing cluster</span>
+<span class="key">gcloud</span> container clusters update my-cluster \
+  --enable-binauthz
+
+<span class="comment"># Verify it's on</span>
+<span class="key">gcloud</span> container clusters describe my-cluster \
+  --format="value(binaryAuthorization)"
+  </pre>
+
+  <h3>GKE-Specific Policy Features</h3>
+  <div class="grid2">
+    <div class="card accent-left">
+      <strong>Cluster-specific rules</strong>
+      <p style="font-size:13px;margin-top:8px">You can apply different rules per cluster within the same project.</p>
+    </div>
+    <div class="card accent-left">
+      <strong>Namespace rules</strong>
+      <p style="font-size:13px;margin-top:8px">Policy can be scoped per Kubernetes namespace within a cluster</p>
+    </div>
+  </div>
+
+  <h3>Google Cloud Service Integration Map</h3>
+  <table>
+    <tr><th>Service</th><th>Role in BinAuthz Flow</th></tr>
+    <tr>
+      <td><strong>Artifact Registry(GAR)</strong></td>
+      <td>Stores container images. BinAuthz checks images from here.</td>
+    </tr>
+    <tr>
+      <td><strong>Artifact Analysis</strong></td>
+      <td>Stores attestations and vulnerability scan results. BinAuthz reads attestations from here.</td>
+    </tr>
+    <tr>
+      <td><strong>Cloud Build</strong></td>
+      <td>Builds images; can auto create build provenance/attestations in the pipeline.</td>
+    </tr>
+    <tr>
+      <td><strong>Cloud KMS</strong></td>
+      <td>Stores attestor private keys.</td>
+    </tr>
+    <tr>
+      <td><strong>Cloud Audit Logs</strong></td>
+      <td>Records every BinAuthz enforcement decision, breakglass uses, and CV violations.</td>
+    </tr>
+    <tr>
+      <td><strong>Cloud Deploy</strong></td>
+      <td>CD system that integrates with BinAuthz to gate progressive delivery across environments.</td>
+    </tr>
+    <tr>
+      <td><strong>GKE</strong></td>
+      <td>The enforcer. Admission webhook is where policy evaluation happens at deploy time.</td>
+    </tr>
+  </table>
+
+  <h3>Key Management</h3>
+  <div class="callout danger">
+    ⚠ The entire security of Binary Authorization rests on protecting the private signing keys. If an Bad Actor gets the private key, they can create valid attestations for any image. Use Cloud KMS. Restrict KMS access with IAM. Rotate keys. Audit signing operations.
+  </div>
+
+  <h3>Best Practices Summary</h3>
+  <div class="card success-left">
+    <div class="status-row"><div class="status-dot" style="background:var(--success)"></div><strong>Use image digests</strong>, not mutable tags, in deployment manifests</div>
+    <div class="status-row"><div class="status-dot" style="background:var(--success)"></div><strong>Start with dry-run</strong>, observe violations, fix pipelines, then enforce</div>
+    <div class="status-row"><div class="status-dot" style="background:var(--success)"></div><strong>Layer policies</strong> by environment (dev loose → prod strict)</div>
+    <div class="status-row"><div class="status-dot" style="background:var(--success)"></div><strong>Store private keys in Cloud KMS</strong>, never local or in CI env vars</div>
+    <div class="status-row"><div class="status-dot" style="background:var(--success)"></div><strong>Minimize exemptions</strong>, each one is a gap in the gate</div>
+    <div class="status-row"><div class="status-dot" style="background:var(--success)"></div><strong>Alert on breakglass</strong>, treat every use as a security event</div>
+    <div class="status-row"><div class="status-dot" style="background:var(--success)"></div><strong>Combine with Artifact Analysis</strong> for vulnerability-gated deployments</div>
+  </div>
+
+  <div class="section-footer">
+    <span>07 / 08</span>
+    <button class="next-btn" onclick="show('s8',document.querySelectorAll('nav button')[7])">NEXT: Quiz →</button>
+  </div>
+</section>
+
+<!-- ─────────────────────────── 08 QUIZ ─────────────────────────── -->
+<section id="s8">
+  <h2>Knowledge Check</h2>
+  <p class="section-intro"></p>
+
+  <div id="quiz-score-top" class="quiz-score" style="margin-bottom:20px"></div>
+
+  <div id="quiz-container"></div>
+
+  <div id="quiz-done" style="display:none" class="callout success">
+    🎯 Quiz complete. Score: <span id="final-score"></span>/10<br><br>
+    You now have the depth to handle any question thrown at you in the presentation. The key formula: <strong>Binary Authorization = Policy + Trusted Evidence (Attestations) + Deploy-Time Enforcement.</strong><br><br>
+    No proof → no production.
+  </div>
+
+  <div class="section-footer">
+    <span>08 / 08</span>
+    <button class="next-btn" onclick="show('s1',document.querySelectorAll('nav button')[0])">↺ RESTART</button>
+  </div>
+</section>
+
+</main>
+
+<script>
+// NAV
+function show(id, btn) {
+  document.querySelectorAll('section').forEach(s => s.classList.remove('active'));
+  document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+  btn.classList.add('active');
+  window.scrollTo({top:0, behavior:'smooth'});
+}
+
+// QUIZ
+const questions = [
+  {
+    q: "What is the primary question Binary Authorization answers?",
+    opts: [
+      "Does this user have permission to deploy?",
+      "Does this exact image satisfy the organization's deployment policy?",
+      "Is this image free of vulnerabilities?",
+      "Was this code reviewed before merging?"
+    ],
+    correct: 1,
+    explanation: "BinAuthz asks: 'Does this image have verified proof it passed required checks?' IAM handles user permissions. Vulnerability scanning is Artifact Analysis. Code review is upstream."
+  },
+  {
+    q: "Why do attestations reference image digests (sha256:...) rather than tags like 'latest'?",
+    opts: [
+      "Digests are shorter and easier to store",
+      "Tags are not supported by GCP",
+      "Tags are mutable : the same tag can point to a different image tomorrow. Digests are cryptographically tied to exact content.",
+      "Digests are required by Kubernetes spec"
+    ],
+    correct: 2,
+    explanation: "Mutable tags are the core danger. An attacker can retag 'latest' to point to a malicious image. BinAuthz's strength comes from pinning approvals to an immutable sha256 digest."
+  },
+  {
+    q: "An image passes a vulnerability scan. What does Binary Authorization need before allowing deployment?",
+    opts: [
+      "Nothing : a passed scan is sufficient",
+      "A signed attestation from a trusted attestor confirming the scan passed, stored in Artifact Analysis",
+      "The scan results file uploaded to Cloud Storage",
+      "An email approval from the security team"
+    ],
+    correct: 1,
+    explanation: "BinAuthz doesn't read scan results directly. It needs a cryptographically signed attestation from a trusted attestor (e.g., a vuln-scan-attestor) stored in Artifact Analysis. The attestation is the verifiable proof."
+  },
+  {
+    q: "What is the difference between IAM and Binary Authorization?",
+    opts: [
+      "IAM controls network traffic; BinAuthz controls storage",
+      "IAM determines WHO can attempt to deploy; BinAuthz determines WHAT images are allowed to be deployed",
+      "They are redundant : you only need one",
+      "IAM is for Cloud Run; BinAuthz is for GKE"
+    ],
+    correct: 1,
+    explanation: "Classic separation: IAM = badge to enter the building. BinAuthz = inspection of what you're carrying. Alice can have IAM deploy rights but still be blocked if the image lacks valid attestations."
+  },
+  {
+    q: "What is dry-run mode used for?",
+    opts: [
+      "Testing container images without running them",
+      "Simulating attacks against the cluster",
+      "Observing policy violations in audit logs without blocking deployments",
+      "Running BinAuthz in a staging environment only"
+    ],
+    correct: 2,
+    explanation: "Never turn on strict enforcement on day one in production. Dry-run logs violations without blocking. This lets you fix CI pipelines and attestation workflows before enforcement goes live."
+  },
+  {
+    q: "An attacker steals a developer's credentials and pushes a malicious image to Artifact Registry, then tries to deploy it. Why does BinAuthz stop them?",
+    opts: [
+      "BinAuthz detects malicious code in the image",
+      "The attacker can push images but cannot create valid attestations : private signing keys are protected in Cloud KMS, not accessible to developers",
+      "BinAuthz monitors Artifact Registry access and blocks unauthorized pushes",
+      "The malicious image would have a different registry path"
+    ],
+    correct: 1,
+    explanation: "Key insight: deploy credentials ≠ attestation credentials. The private signing key is in Cloud KMS with restricted IAM. An attacker with developer creds still can't forge a valid attestation for the malicious digest."
+  },
+  {
+    q: "Where does Binary Authorization enforcement happen in GKE?",
+    opts: [
+      "At the container runtime (containerd/Docker) when pulling the image",
+      "At the Kubernetes admission controller webhook, before the pod is scheduled",
+      "At the load balancer when traffic first hits the pod",
+      "At Artifact Registry when the image is pushed"
+    ],
+    correct: 1,
+    explanation: "GKE admission controller webhook intercepts kubectl apply / API server requests. BinAuthz evaluates policy there — before the pod spec is sent to the scheduler. Pod never gets created if denied."
+  },
+  {
+    q: "Your policy requires build-attestor AND security-attestor AND qa-attestor to sign an image. Build and security signed it, but QA didn't. What happens?",
+    opts: [
+      "Deployment is allowed with a warning logged",
+      "Deployment is allowed since 2 out of 3 attestors approved",
+      "Deployment is denied, all listed attestors are required (AND logic)",
+      "Deployment proceeds but Continuous Validation will flag it later"
+    ],
+    correct: 2,
+    explanation: "requireAttestationsBy is AND logic. Every listed attestor must have signed the exact image digest. Missing one = denied. No partial credit."
+  },
+  {
+    q: "What is breakglass, and what makes it acceptable to use?",
+    opts: [
+      "An emergency bypass of BinAuthz policy. Acceptable only when audited, logged, and treated as an exception, not a normal process.",
+      "A way to reset the policy to allow-all temporarily",
+      "A feature to approve an image retroactively after deployment",
+      "A Cloud KMS operation to revoke a compromised key"
+    ],
+    correct: 0,
+    explanation: "Breakglass = emergency override. It's acceptable because it generates a loud, permanent Cloud Audit Log entry showing who used it, when, and what image was deployed. Alert on every breakglass event."
+  },
+  {
+    q: "What does Continuous Validation (CV) add that normal BinAuthz enforcement does not cover?",
+    opts: [
+      "It scans images for vulnerabilities in real time",
+      "It enforces policy when new images are pushed to Artifact Registry",
+      "It periodically checks already-running pods against current policy, catching policy drift after initial deploy",
+      "It replaces the admission webhook with a faster inline check"
+    ],
+    correct: 2,
+    explanation: "Normal BinAuthz = deploy-time gate. CV = ongoing audit of running pods. If a policy was updated to be stricter after a pod was deployed, CV detects the violation. Note: CV logs violations but doesn't kill running pods. Currently in Preview."
+  }
+];
+
+let score = 0;
+let answered = 0;
+
+function renderQuiz() {
+  const container = document.getElementById('quiz-container');
+  container.innerHTML = '';
+  questions.forEach((q, qi) => {
+    const div = document.createElement('div');
+    div.className = 'quiz-q';
+    div.id = `q${qi}`;
+    div.innerHTML = `
+      <div class="q-text">Q${qi+1}. ${q.q}</div>
+      ${q.opts.map((o,oi) => `<button class="quiz-opt" onclick="answer(${qi},${oi})">${o}</button>`).join('')}
+      <div class="quiz-explanation" id="exp${qi}">${q.explanation}</div>
+    `;
+    container.appendChild(div);
+  });
+}
+
+function answer(qi, chosen) {
+  const q = questions[qi];
+  const block = document.getElementById(`q${qi}`);
+  const opts = block.querySelectorAll('.quiz-opt');
+  const exp = document.getElementById(`exp${qi}`);
+
+  // Already answered?
+  if (block.dataset.answered) return;
+  block.dataset.answered = '1';
+  answered++;
+
+  opts.forEach((btn, i) => {
+    btn.classList.add('disabled');
+    if (i === q.correct) btn.classList.add('correct');
+    else if (i === chosen && chosen !== q.correct) btn.classList.add('wrong');
+  });
+
+  if (chosen === q.correct) score++;
+  exp.style.display = 'block';
+
+  document.getElementById('quiz-score-top').textContent = `Score: ${score} / ${answered} answered`;
+
+  if (answered === questions.length) {
+    document.getElementById('quiz-done').style.display = 'block';
+    document.getElementById('final-score').textContent = score;
+  }
+}
+
+renderQuiz();
+</script>
+</body>
+</html>
